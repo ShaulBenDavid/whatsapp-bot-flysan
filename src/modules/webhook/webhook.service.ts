@@ -1,6 +1,12 @@
-import { sendCtaMessage } from '../../bot/whatsapp.client.js';
-import { pingCommand } from '../../bot/commands/ping.command.js';
-import { helloCommand } from '../../bot/commands/hello.command.js';
+import {
+  upsertConversation,
+  saveMessage,
+  hardResetConversation,
+  isExistingLead,
+} from '../conversation/conversation.service.js';
+import { enqueueMessage } from '../../queues/message.queue.js';
+import { Direction } from '../../utils/enums.js';
+import { isRateLimited } from '../../lib/rateLimiter.js';
 
 interface MetaMessage {
   from: string;
@@ -38,23 +44,31 @@ export const processWebhook = async (body: MetaWebhookBody): Promise<void> => {
         if (message.type !== 'text' || !message.text) {
           continue;
         }
-        await handleTextMessage(message.from, message.text.body);
+        await handleIncomingMessage(message.from, message.text.body);
       }
     }
   }
 };
 
-const DEFAULT_REPLY_BODY = 'היי הגעתם לפלי סאן ננסה לחזור אליכם בהקדם';
-
-const handleTextMessage = async (from: string, text: string): Promise<void> => {
-  const body = text.trim().toLowerCase();
-
-  if (body === '!ping') {
-    return pingCommand(from);
-  }
-  if (body === '!hello') {
-    return helloCommand(from);
+const handleIncomingMessage = async (phoneNumber: string, text: string): Promise<void> => {
+  if (text.trim().toLowerCase() === 'reset') {
+    await hardResetConversation(phoneNumber);
+    console.log(`[Webhook] Hard reset for ${phoneNumber}`);
+    return;
   }
 
-  await sendCtaMessage(from, DEFAULT_REPLY_BODY, 'לאתר שלנו 🌐', 'https://www.flysan.co.il/');
+  if (await isRateLimited(phoneNumber)) {
+    console.log(`[Webhook] Rate limited — ignoring message from ${phoneNumber}`);
+    return;
+  }
+
+  if (await isExistingLead(phoneNumber)) {
+    console.log(`[Webhook] Skipping — ${phoneNumber} is already a lead`);
+    return;
+  }
+
+  const conversation = await upsertConversation(phoneNumber);
+  await saveMessage(conversation.id, text, Direction.IN);
+  await enqueueMessage(phoneNumber);
+  console.log(`[Webhook] Message saved and job enqueued for ${phoneNumber}`);
 };

@@ -1,0 +1,43 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+model Conversation {
+  id                String    @id @default(cuid())
+  phoneNumber       String    @unique
+  extractedData     Json      @default("{}")
+  lastInteractionAt DateTime  @default(now()) @updatedAt
+  createdAt         DateTime  @default(now())
+  messages          Message[]
+  lead              Lead?
+}
+
+model Message {
+  id             String       @id @default(cuid())
+  conversationId String
+  conversation   Conversation @relation(fields: [conversationId], references: [id])
+  content        String
+  direction      Direction
+  processed      Boolean      @default(false)
+  createdAt      DateTime     @default(now())
+}
+
+model Lead {
+  id             String       @id @default(cuid())
+  conversationId String       @unique
+  conversation   Conversation @relation(fields: [conversationId], references: [id])
+  phoneNumber    String
+  destination    String?
+  travelDate     String?
+  travelersCount Int?
+  createdAt      DateTime     @default(now())
+}
+
+enum Direction {
+  IN
+  OUT
+}
